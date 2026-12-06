@@ -170,7 +170,7 @@ router.get(
  * /disponibilidades:
  *   post:
  *     summary: Cadastra uma disponibilidade
- *     description: Cadastra um novo dia e horário de atendimento para um profissional. O status inicial será DISPONIVEL.
+ *     description: Cadastra um novo dia e horário de atendimento para um profissional. O status inicial será DISPONIVEL. Perfis permitidos: ADMIN e PROFISSIONAL. O profissional só cadastra na própria agenda (o id_profissional é o do usuário logado).
  *     tags:
  *       - Disponibilidades
  *     requestBody:
@@ -209,7 +209,7 @@ router.get(
 router.post(
   "/",
   autenticacao,
-  autorizarPerfis("ADMIN"),
+  autorizarPerfis("ADMIN", "PROFISSIONAL"),
   DisponibilidadesController.cadastrar
 );
 
@@ -218,7 +218,7 @@ router.post(
  * /disponibilidades/{id}:
  *   put:
  *     summary: Atualiza uma disponibilidade
- *     description: Atualiza o profissional, a data, os horários ou o status de uma disponibilidade.
+ *     description: Atualiza o profissional, a data, os horários ou o status de uma disponibilidade. Campos não enviados mantêm o valor atual. Perfis permitidos: ADMIN e PROFISSIONAL. O profissional só altera data e horários dos próprios horários que ainda não têm consulta marcada.
  *     tags:
  *       - Disponibilidades
  *     parameters:
@@ -274,7 +274,7 @@ router.post(
 router.put(
   "/:id",
   autenticacao,
-  autorizarPerfis("ADMIN"),
+  autorizarPerfis("ADMIN", "PROFISSIONAL"),
   DisponibilidadesController.atualizar
 );
 
@@ -283,7 +283,7 @@ router.put(
  * /disponibilidades/{id}:
  *   delete:
  *     summary: Exclui uma disponibilidade
- *     description: Remove uma disponibilidade do sistema.
+ *     description: Remove uma disponibilidade do sistema. Perfis permitidos: ADMIN e PROFISSIONAL. O profissional só exclui os próprios horários que ainda não têm consulta marcada.
  *     tags:
  *       - Disponibilidades
  *     parameters:
@@ -307,7 +307,7 @@ router.put(
 router.delete(
   "/:id",
   autenticacao,
-  autorizarPerfis("ADMIN"),
+  autorizarPerfis("ADMIN", "PROFISSIONAL"),
   DisponibilidadesController.excluir
 );
 

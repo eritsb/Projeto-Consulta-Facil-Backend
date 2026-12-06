@@ -73,7 +73,10 @@ class DisponibilidadesController {
     try {
       const dados =
         await DisponibilidadesService
-          .cadastrar(req.body);
+          .cadastrar(
+            req.body,
+            req.usuario
+          );
 
       return res
         .status(201)
@@ -81,7 +84,7 @@ class DisponibilidadesController {
 
     } catch (error) {
       return res
-        .status(400)
+        .status(error.statusCode || 400)
         .json({
           erro: error.message
         });
@@ -94,7 +97,8 @@ class DisponibilidadesController {
         await DisponibilidadesService
           .atualizar(
             req.params.id,
-            req.body
+            req.body,
+            req.usuario
           );
 
       return res
@@ -103,7 +107,7 @@ class DisponibilidadesController {
 
     } catch (error) {
       return res
-        .status(400)
+        .status(error.statusCode || 400)
         .json({
           erro: error.message
         });
@@ -115,7 +119,8 @@ class DisponibilidadesController {
       const dados =
         await DisponibilidadesService
           .excluir(
-            req.params.id
+            req.params.id,
+            req.usuario
           );
 
       return res
@@ -124,7 +129,7 @@ class DisponibilidadesController {
 
     } catch (error) {
       return res
-        .status(404)
+        .status(error.statusCode || 404)
         .json({
           erro: error.message
         });
