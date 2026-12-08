@@ -30,7 +30,7 @@ O escopo implementado no código inclui:
 - script de carga inicial (`seed.js`) executado diretamente no banco;
 - persistência em PostgreSQL hospedado no Neon.
 
-Fora do escopo atual: refresh token, recuperação de senha, logout server-side, upload de arquivos, testes automatizados, migrations, Docker e pipeline de CI/CD.
+Fora do escopo atual: refresh token, recuperação de senha, logout server-side, upload de arquivos (exceto o áudio da transcrição), migrations e Docker.
 
 | Item | Situação |
 |---|---|
@@ -65,7 +65,7 @@ A tabela abaixo considera apenas o que está efetivamente importado e utilizado 
 | swagger-jsdoc | `6.3.0` | Geração da especificação OpenAPI | `src/swagger.js` |
 | swagger-ui-express | `5.0.1` | Interface Swagger | `src/server.js` |
 
-**Não existem no repositório:** framework de testes, linter, formatador, ORM, migrations, Docker, pipeline de CI/CD ou `render.yaml`.
+**Não existem no repositório:** linter, formatador, ORM, migrations, Docker ou `render.yaml`. Os testes usam o runner nativo do Node (`node --test`, seção 4.6) e o CI roda no GitHub Actions (seção 4.7).
 
 > O pacote `pg` aparece no `package.json`, mas não é importado em nenhum arquivo e não faz parte da arquitetura em uso. O acesso ao banco é feito exclusivamente por `@neondatabase/serverless`.
 
@@ -335,6 +335,7 @@ npm test
 | `__tests__/triagens.test.js` | **IA falha → nada é salvo**; especialidade fora da lista → 422; IA ok → triagem + recomendação + notificação; recomendação falha → triagem criada é excluída; chatbot |
 | `__tests__/agendamentos.test.js` | reserva com 409 sem gravar, triagem de outro paciente 403, vinculação de triagem, tipos de notificação (`AGENDAMENTO_CRIADO/CONFIRMADO/ATUALIZADO/CANCELADO/REAGENDADO/EXCLUIDO`) e as regras do reagendamento (dono, estados, mesmo horário) |
 | `__tests__/notificacoes.test.js` | tipos permitidos, `notificar` engole falha do banco, e o gerador de lembretes (`gerarLembretes`): janela vazia, geração, idempotência e falha individual |
+| `__tests__/disponibilidades.test.js` | permissões por perfil: profissional cadastra, altera e exclui só na própria agenda (`403` na agenda de outro), não muda dono nem status, `409` em horário `RESERVADO`, `400` com fim antes do início; admin gerencia qualquer agenda |
 
 Os testes **não tocam banco nem IA**: os métodos dos models (`Triagens`, `Agendamentos` etc.) são substituídos por stubs em cada arquivo (`__tests__/stubs.js`), e cada arquivo roda em um processo isolado do runner. `bcrypt` e `jwt` são reais. A suíte também não precisa de `.env`.
 
@@ -822,9 +823,9 @@ A precedência é `nome` > `clinica` > `especialidade`. Sem filtro, lista todos.
 | GET | `/disponibilidades` | Lista todas, com nome do profissional | Não |
 | GET | `/disponibilidades/profissional/:id` | Lista horários de um profissional | Não |
 | GET | `/disponibilidades/:id` | Busca por ID | Não |
-| POST | `/disponibilidades` | Cadastra horário | Sim (`ADMIN`) |
-| PUT | `/disponibilidades/:id` | Atualiza horário | Sim (`ADMIN`) |
-| DELETE | `/disponibilidades/:id` | Exclui horário | Sim (`ADMIN`) |
+| POST | `/disponibilidades` | Cadastra horário (o profissional só na própria agenda) | Sim (`ADMIN`, `PROFISSIONAL`) |
+| PUT | `/disponibilidades/:id` | Atualiza horário (o profissional só os próprios, sem consulta marcada) | Sim (`ADMIN`, `PROFISSIONAL`) |
+| DELETE | `/disponibilidades/:id` | Exclui horário (o profissional só os próprios, sem consulta marcada) | Sim (`ADMIN`, `PROFISSIONAL`) |
 
 **Corpo de criação:**
 
@@ -1075,7 +1076,7 @@ Todas as rotas exigem `Authorization: Bearer <token>` de um paciente e retornam 
 - Não é possível ter dois agendamentos ativos para o mesmo paciente na mesma data e hora.
 - A reserva do horário é atômica, protegendo contra concorrência.
 - O status do agendamento segue o ciclo: `AGENDADO` → `CONFIRMADO`/`REALIZADO`/`CANCELADO`; `CANCELADO` é terminal para novas alterações.
-- Não há validação de data futura nem de sobreposição de horários na criação de disponibilidades.
+- Não há validação de data futura nem de sobreposição de horários na criação de disponibilidades (o fim precisa ser depois do início).
 - Não há paginação em nenhuma listagem.
 - O paciente dono pode reagendar o próprio agendamento em `PATCH /agendamentos/:id/reagendar`; a nova disponibilidade é reservada antes da atualização, que por sua vez precede a liberação da antiga.
 - O cadastro de paciente força `ativo: true`; a atualização pode desativá-lo.
@@ -1126,7 +1127,8 @@ O campo `id` é genérico: representa `id_paciente`, `id_profissional` ou `id_ad
 | `/pacientes` (escrita administrativa e listagem) | JWT + `ADMIN`; `DELETE` apenas `ADMIN` |
 | `/pacientes/me` | JWT + `PACIENTE` |
 | `/pacientes/:id` | JWT + `PACIENTE` dono ou `ADMIN` (exceto `POST /pacientes`, público) |
-| `/especialidades`, `/clinicas`, `/profissionais`, `/disponibilidades` | Leitura pública; `POST`/`PUT`/`DELETE` com JWT + `ADMIN` |
+| `/especialidades`, `/clinicas`, `/profissionais` | Leitura pública; `POST`/`PUT`/`DELETE` com JWT + `ADMIN` |
+| `/disponibilidades` | Leitura pública; `POST`/`PUT`/`DELETE` com JWT + `ADMIN` ou `PROFISSIONAL` (o profissional só na própria agenda) |
 | `/agendamentos` | JWT + `PACIENTE` ou `ADMIN`; paciente só acessa os próprios agendamentos |
 | `/agendamentos/:id/reagendar` | JWT + `PACIENTE` dono do agendamento |
 | `/triagens` (paciente) | JWT + `PACIENTE`, com verificação de dono em `GET /:id`, `PUT` e `DELETE` |
@@ -1212,7 +1214,7 @@ Rota inexistente retorna `404` com `{"erro":"Rota não encontrada"}`.
 | Backend | Render — `https://projeto-consulta-facil-backend.onrender.com` |
 | Banco | Neon PostgreSQL via `DATABASE_URL` |
 | Documentação | Swagger em `/api-docs/` |
-| Configuração de deploy no repo | Inexistente (sem `render.yaml`, Dockerfile ou CI) |
+| Configuração de deploy no repo | Sem `render.yaml` nem Dockerfile; CI no GitHub Actions (`.github/workflows/ci.yml`) |
 
 A URL pública foi verificada em 23/10/2026 e respondeu `200` com:
 
@@ -1281,7 +1283,7 @@ The implemented scope includes:
 - a seed script (`seed.js`) that writes directly to the database;
 - persistence in PostgreSQL hosted on Neon.
 
-Out of the current scope: refresh tokens, password recovery, server-side logout, file uploads, automated tests, migrations, Docker, and CI/CD.
+Out of the current scope: refresh tokens, password recovery, server-side logout, file uploads (except the transcription audio), migrations, and Docker.
 
 | Item | Status |
 |---|---|
@@ -1316,7 +1318,7 @@ This table only includes what is actually imported and used by the code.
 | swagger-jsdoc | `6.3.0` | OpenAPI specification generation | `src/swagger.js` |
 | swagger-ui-express | `5.0.1` | Swagger interface | `src/server.js` |
 
-**Not present in the repository:** test framework, linter, formatter, ORM, migrations, Docker, CI/CD, or `render.yaml`.
+**Not present in the repository:** linter, formatter, ORM, migrations, Docker, or `render.yaml`. Tests use Node's built-in runner (`node --test`, section 4.6) and CI runs on GitHub Actions (section 4.7).
 
 > `pg` appears in `package.json` but is not imported anywhere and is not part of the active architecture. Database access uses `@neondatabase/serverless` exclusively.
 
@@ -1586,6 +1588,7 @@ npm test
 | `__tests__/triagens.test.js` | **AI failure → nothing is saved**; specialty outside the list → 422; AI success → triage + recommendation + notification; recommendation failure → newly created triage is deleted; chatbot |
 | `__tests__/agendamentos.test.js` | booking with 409 without writing, another patient's triage 403, triage linkage, notification types (`AGENDAMENTO_CRIADO/CONFIRMADO/ATUALIZADO/CANCELADO/REAGENDADO/EXCLUIDO`) and reschedule rules (owner, states, same slot) |
 | `__tests__/notificacoes.test.js` | allowed types, `notificar` swallows database failures, and the reminder generator (`gerarLembretes`): empty window, generation, idempotency, per-item failure |
+| `__tests__/disponibilidades.test.js` | role permissions: a professional creates, updates, and deletes only on their own schedule (`403` on someone else's), cannot change owner or status, `409` on a `RESERVADO` slot, `400` when the end is before the start; admins manage any schedule |
 
 Tests **do not touch the database or the AI**: model methods (`Triagens`, `Agendamentos`, etc.) are replaced by stubs on each file (`__tests__/stubs.js`), and each file runs in an isolated runner process. `bcrypt` and `jwt` are real. The suite does not require a `.env` file.
 
@@ -2073,9 +2076,9 @@ Precedence is `nome` > `clinica` > `especialidade`. Without a filter, all record
 | GET | `/disponibilidades` | Lists all slots with the professional's name | No |
 | GET | `/disponibilidades/profissional/:id` | Lists a professional's slots | No |
 | GET | `/disponibilidades/:id` | Finds by ID | No |
-| POST | `/disponibilidades` | Creates a slot | Yes (`ADMIN`) |
-| PUT | `/disponibilidades/:id` | Updates a slot | Yes (`ADMIN`) |
-| DELETE | `/disponibilidades/:id` | Deletes a slot | Yes (`ADMIN`) |
+| POST | `/disponibilidades` | Creates a slot (professionals only on their own schedule) | Yes (`ADMIN`, `PROFISSIONAL`) |
+| PUT | `/disponibilidades/:id` | Updates a slot (professionals only their own, with no appointment) | Yes (`ADMIN`, `PROFISSIONAL`) |
+| DELETE | `/disponibilidades/:id` | Deletes a slot (professionals only their own, with no appointment) | Yes (`ADMIN`, `PROFISSIONAL`) |
 
 **Create body:**
 
@@ -2326,7 +2329,7 @@ All routes require `Authorization: Bearer <token>` from a patient and return onl
 - A patient cannot have two active appointments at the same date and time.
 - Slot reservation is atomic, protecting against concurrency.
 - Appointment status follows: `AGENDADO` → `CONFIRMADO`/`REALIZADO`/`CANCELADO`; `CANCELADO` is terminal for further changes.
-- There is no validation for future dates or overlapping slots when creating availability.
+- There is no validation for future dates or overlapping slots when creating availability (the end must be after the start).
 - There is no pagination in any listing.
 - The patient owner can reschedule their own appointment in `PATCH /agendamentos/:id/reagendar`; the new slot is reserved before the update, which precedes releasing the old slot.
 - Patient creation forces `ativo: true`; updates can deactivate it.
@@ -2377,7 +2380,8 @@ The `id` field is generic: it represents `id_paciente`, `id_profissional`, or `i
 | `/pacientes` (administrative writes and listing) | JWT + `ADMIN`; `DELETE` is `ADMIN` only |
 | `/pacientes/me` | JWT + `PACIENTE` |
 | `/pacientes/:id` | JWT + `PACIENTE` owner or `ADMIN` (except `POST /pacientes`, public) |
-| `/especialidades`, `/clinicas`, `/profissionais`, `/disponibilidades` | Public reads; `POST`/`PUT`/`DELETE` require JWT + `ADMIN` |
+| `/especialidades`, `/clinicas`, `/profissionais` | Public reads; `POST`/`PUT`/`DELETE` require JWT + `ADMIN` |
+| `/disponibilidades` | Public reads; `POST`/`PUT`/`DELETE` require JWT + `ADMIN` or `PROFISSIONAL` (professionals only on their own schedule) |
 | `/agendamentos` | JWT + `PACIENTE` or `ADMIN`; patients can only access their own appointments |
 | `/agendamentos/:id/reagendar` | JWT + `PACIENTE` owner of the appointment |
 | `/triagens` (patient) | JWT + `PACIENTE`, with ownership checks on `GET /:id`, `PUT`, and `DELETE` |
@@ -2463,7 +2467,7 @@ An unknown route returns `404` with `{"erro":"Rota não encontrada"}`.
 | Backend | Render — `https://projeto-consulta-facil-backend.onrender.com` |
 | Database | Neon PostgreSQL via `DATABASE_URL` |
 | Documentation | Swagger at `/api-docs/` |
-| Deployment config in the repo | None (no `render.yaml`, Dockerfile, or CI) |
+| Deployment config in the repo | No `render.yaml` or Dockerfile; CI on GitHub Actions (`.github/workflows/ci.yml`) |
 
 The public URL was checked on 2026-10-23 and returned `200` with:
 
