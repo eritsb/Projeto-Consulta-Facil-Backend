@@ -54,6 +54,49 @@ class AgendamentosController {
     }
   }
 
+  static async listarDoProfissional(req, res) {
+    try {
+      const agendamentos =
+        await AgendamentosService
+          .listarDoProfissional(
+            req.usuario
+          );
+
+      return res
+        .status(200)
+        .json(agendamentos);
+    } catch (error) {
+      return AgendamentosController
+        .tratarErro(
+          error,
+          res,
+          "Erro interno ao listar a agenda do profissional"
+        );
+    }
+  }
+
+  static async confirmar(req, res) {
+    try {
+      const agendamento =
+        await AgendamentosService
+          .confirmar(
+            req.params.id,
+            req.usuario
+          );
+
+      return res
+        .status(200)
+        .json(agendamento);
+    } catch (error) {
+      return AgendamentosController
+        .tratarErro(
+          error,
+          res,
+          "Erro interno ao confirmar agendamento"
+        );
+    }
+  }
+
   static async buscarPorId(req, res) {
     try {
       const agendamento =

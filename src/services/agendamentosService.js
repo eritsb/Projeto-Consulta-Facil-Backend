@@ -97,6 +97,24 @@ class AgendamentosService {
     agendamento,
     usuario
   ) {
+    // O profissional só acessa as consultas da própria agenda
+    if (
+      usuario &&
+      usuario.perfil === "PROFISSIONAL"
+    ) {
+      if (
+        Number(agendamento.id_profissional) !==
+        Number(usuario.id)
+      ) {
+        throw this.criarErro(
+          "Você só pode acessar as consultas da sua própria agenda",
+          403
+        );
+      }
+
+      return;
+    }
+
     if (
       !usuario ||
       usuario.perfil !== "PACIENTE"
@@ -176,6 +194,80 @@ class AgendamentosService {
 
     return await Agendamentos
       .listarPorPaciente(pacienteId);
+  }
+
+  // Consultas do profissional logado (id do token)
+  static async listarDoProfissional(usuario) {
+    if (
+      !usuario ||
+      usuario.perfil !== "PROFISSIONAL"
+    ) {
+      throw this.criarErro(
+        "Apenas profissionais podem listar a própria agenda",
+        403
+      );
+    }
+
+    return await Agendamentos
+      .listarPorProfissional(
+        this.validarId(
+          usuario.id,
+          "ID do profissional"
+        )
+      );
+  }
+
+  /*
+    Confirma a consulta. O profissional confirma
+    só as da própria agenda; o admin, qualquer uma.
+    O paciente recebe a notificação de confirmação.
+  */
+  static async confirmar(id, usuario) {
+    const idAgendamento =
+      this.validarId(
+        id,
+        "ID do agendamento"
+      );
+
+    const agendamentoAtual =
+      await Agendamentos
+        .buscarAgendamentoCompleto(
+          idAgendamento
+        );
+
+    if (!agendamentoAtual) {
+      throw this.criarErro(
+        "Agendamento não encontrado",
+        404
+      );
+    }
+
+    this.verificarPropriedade(
+      agendamentoAtual,
+      usuario
+    );
+
+    const mensagens = {
+      CONFIRMADO:
+        "A consulta já está confirmada",
+      CANCELADO:
+        "Uma consulta cancelada não pode ser confirmada",
+      REALIZADO:
+        "Uma consulta realizada não pode ser confirmada"
+    };
+
+    if (mensagens[agendamentoAtual.status]) {
+      throw this.criarErro(
+        mensagens[agendamentoAtual.status],
+        409
+      );
+    }
+
+    return await this.atualizar(
+      idAgendamento,
+      { status: "CONFIRMADO" },
+      usuario
+    );
   }
 
   static async listarMe(usuario) {

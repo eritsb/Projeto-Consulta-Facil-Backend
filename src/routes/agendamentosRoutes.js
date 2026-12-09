@@ -103,9 +103,37 @@ router.get(
 
 /**
  * @swagger
+ * /agendamentos/profissional/me:
+ *   get:
+ *     summary: Lista as consultas do profissional logado
+ *     description: "Agenda do médico com o nome do paciente, a especialidade, a clínica e a situação. Perfil permitido: PROFISSIONAL (o ID vem do token)."
+ *     tags:
+ *       - Agendamentos
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Lista das consultas do profissional
+ *       401:
+ *         description: Token não informado, inválido ou expirado
+ *       403:
+ *         description: Usuário sem permissão para esta operação
+ *       500:
+ *         description: Erro interno do servidor
+ */
+router.get(
+  "/profissional/me",
+  autenticacao,
+  autorizarPerfis("PROFISSIONAL"),
+  AgendamentosController.listarDoProfissional
+);
+
+/**
+ * @swagger
  * /agendamentos/{id}:
  *   get:
  *     summary: Busca um agendamento pelo ID
+ *     description: "Perfis permitidos: PACIENTE (só os próprios), PROFISSIONAL (só os da própria agenda) e ADMIN."
  *     tags:
  *       - Agendamentos
  *     security:
@@ -131,7 +159,7 @@ router.get(
 router.get(
   "/:id",
   autenticacao,
-  autorizarPerfis("PACIENTE", "ADMIN"),
+  autorizarPerfis("PACIENTE", "PROFISSIONAL", "ADMIN"),
   AgendamentosController.buscarPorId
 );
 
@@ -256,7 +284,7 @@ router.put(
  * /agendamentos/{id}/cancelar:
  *   patch:
  *     summary: Cancela um agendamento
- *     description: Altera a situação para CANCELADO e libera novamente a disponibilidade.
+ *     description: "Altera a situação para CANCELADO e libera novamente a disponibilidade. Perfis permitidos: PACIENTE (só os próprios), PROFISSIONAL (só os da própria agenda) e ADMIN."
  *     tags:
  *       - Agendamentos
  *     security:
@@ -284,8 +312,47 @@ router.put(
 router.patch(
   "/:id/cancelar",
   autenticacao,
-  autorizarPerfis("PACIENTE", "ADMIN"),
+  autorizarPerfis("PACIENTE", "PROFISSIONAL", "ADMIN"),
   AgendamentosController.cancelar
+);
+
+/**
+ * @swagger
+ * /agendamentos/{id}/confirmar:
+ *   patch:
+ *     summary: Confirma uma consulta
+ *     description: "Altera a situação para CONFIRMADO e notifica o paciente. Perfis permitidos: PROFISSIONAL (só as consultas da própria agenda) e ADMIN."
+ *     tags:
+ *       - Agendamentos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         description: ID do agendamento
+ *         schema:
+ *           type: integer
+ *           example: 1
+ *     responses:
+ *       200:
+ *         description: Consulta confirmada
+ *       400:
+ *         description: ID do agendamento inválido
+ *       403:
+ *         description: Consulta de outro profissional
+ *       404:
+ *         description: Agendamento não encontrado
+ *       409:
+ *         description: Consulta já confirmada, cancelada ou realizada
+ *       500:
+ *         description: Erro interno do servidor
+ */
+router.patch(
+  "/:id/confirmar",
+  autenticacao,
+  autorizarPerfis("PROFISSIONAL", "ADMIN"),
+  AgendamentosController.confirmar
 );
 
 /**

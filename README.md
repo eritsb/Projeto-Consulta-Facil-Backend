@@ -336,6 +336,7 @@ npm test
 | `__tests__/agendamentos.test.js` | reserva com 409 sem gravar, triagem de outro paciente 403, vinculação de triagem, tipos de notificação (`AGENDAMENTO_CRIADO/CONFIRMADO/ATUALIZADO/CANCELADO/REAGENDADO/EXCLUIDO`) e as regras do reagendamento (dono, estados, mesmo horário) |
 | `__tests__/notificacoes.test.js` | tipos permitidos, `notificar` engole falha do banco, e o gerador de lembretes (`gerarLembretes`): janela vazia, geração, idempotência e falha individual |
 | `__tests__/disponibilidades.test.js` | permissões por perfil: profissional cadastra, altera e exclui só na própria agenda (`403` na agenda de outro), não muda dono nem status, `409` em horário `RESERVADO`, `400` com fim antes do início; admin gerencia qualquer agenda |
+| `__tests__/agendamentosProfissional.test.js` | agenda do profissional: lista só as próprias consultas, confirma e notifica o paciente (`AGENDAMENTO_CONFIRMADO`), `403` em consulta de outro médico (confirmar, cancelar e detalhes), `409` em consulta já confirmada, cancelada ou realizada; admin confirma qualquer uma |
 
 Os testes **não tocam banco nem IA**: os métodos dos models (`Triagens`, `Agendamentos` etc.) são substituídos por stubs em cada arquivo (`__tests__/stubs.js`), e cada arquivo roda em um processo isolado do runner. `bcrypt` e `jwt` são reais. A suíte também não precisa de `.env`.
 
@@ -854,11 +855,13 @@ A precedência é `nome` > `clinica` > `especialidade`. Sem filtro, lista todos.
 |---|---|---|---|
 | GET | `/agendamentos` | Lista todos com dados relacionados | Sim (`ADMIN`) |
 | GET | `/agendamentos/me` | Lista os agendamentos do paciente autenticado | Sim (`PACIENTE`) |
-| GET | `/agendamentos/:id` | Busca por ID | Sim (`PACIENTE` dono ou `ADMIN`) |
+| GET | `/agendamentos/profissional/me` | Lista as consultas do profissional autenticado, com o nome do paciente | Sim (`PROFISSIONAL`) |
+| GET | `/agendamentos/:id` | Busca por ID | Sim (`PACIENTE` dono, `PROFISSIONAL` da consulta ou `ADMIN`) |
 | GET | `/agendamentos/paciente/:idPaciente` | Lista por paciente | Sim (`PACIENTE` dono ou `ADMIN`) |
 | POST | `/agendamentos` | Cria agendamento; aceita `id_triagem` | Sim (`PACIENTE` ou `ADMIN`) |
 | PUT | `/agendamentos/:id` | Atualiza observação/status | Sim (`PACIENTE` dono ou `ADMIN`) |
-| PATCH | `/agendamentos/:id/cancelar` | Cancela agendamento | Sim (`PACIENTE` dono ou `ADMIN`) |
+| PATCH | `/agendamentos/:id/cancelar` | Cancela agendamento | Sim (`PACIENTE` dono, `PROFISSIONAL` da consulta ou `ADMIN`) |
+| PATCH | `/agendamentos/:id/confirmar` | Confirma a consulta e notifica o paciente | Sim (`PROFISSIONAL` da consulta ou `ADMIN`) |
 | PATCH | `/agendamentos/:id/reagendar` | Reagenda para nova data/horário | Sim (`PACIENTE` dono) |
 | DELETE | `/agendamentos/:id` | Exclui agendamento | Sim (`PACIENTE` dono ou `ADMIN`) |
 
@@ -1129,7 +1132,7 @@ O campo `id` é genérico: representa `id_paciente`, `id_profissional` ou `id_ad
 | `/pacientes/:id` | JWT + `PACIENTE` dono ou `ADMIN` (exceto `POST /pacientes`, público) |
 | `/especialidades`, `/clinicas`, `/profissionais` | Leitura pública; `POST`/`PUT`/`DELETE` com JWT + `ADMIN` |
 | `/disponibilidades` | Leitura pública; `POST`/`PUT`/`DELETE` com JWT + `ADMIN` ou `PROFISSIONAL` (o profissional só na própria agenda) |
-| `/agendamentos` | JWT + `PACIENTE` ou `ADMIN`; paciente só acessa os próprios agendamentos |
+| `/agendamentos` | JWT + `PACIENTE` ou `ADMIN`; paciente só acessa os próprios agendamentos. `PROFISSIONAL` lista (`/profissional/me`), vê, confirma e cancela só as consultas da própria agenda |
 | `/agendamentos/:id/reagendar` | JWT + `PACIENTE` dono do agendamento |
 | `/triagens` (paciente) | JWT + `PACIENTE`, com verificação de dono em `GET /:id`, `PUT` e `DELETE` |
 | `GET /triagens` | JWT + `ADMIN` |
@@ -1589,6 +1592,7 @@ npm test
 | `__tests__/agendamentos.test.js` | booking with 409 without writing, another patient's triage 403, triage linkage, notification types (`AGENDAMENTO_CRIADO/CONFIRMADO/ATUALIZADO/CANCELADO/REAGENDADO/EXCLUIDO`) and reschedule rules (owner, states, same slot) |
 | `__tests__/notificacoes.test.js` | allowed types, `notificar` swallows database failures, and the reminder generator (`gerarLembretes`): empty window, generation, idempotency, per-item failure |
 | `__tests__/disponibilidades.test.js` | role permissions: a professional creates, updates, and deletes only on their own schedule (`403` on someone else's), cannot change owner or status, `409` on a `RESERVADO` slot, `400` when the end is before the start; admins manage any schedule |
+| `__tests__/agendamentosProfissional.test.js` | professional schedule: lists only their own appointments, confirms and notifies the patient (`AGENDAMENTO_CONFIRMADO`), `403` on another professional's appointment (confirm, cancel, and details), `409` on an already confirmed, canceled, or completed appointment; admins confirm any |
 
 Tests **do not touch the database or the AI**: model methods (`Triagens`, `Agendamentos`, etc.) are replaced by stubs on each file (`__tests__/stubs.js`), and each file runs in an isolated runner process. `bcrypt` and `jwt` are real. The suite does not require a `.env` file.
 
@@ -2107,11 +2111,13 @@ Precedence is `nome` > `clinica` > `especialidade`. Without a filter, all record
 |---|---|---|---|
 | GET | `/agendamentos` | Lists all with related data | Yes (`ADMIN`) |
 | GET | `/agendamentos/me` | Lists the authenticated patient's appointments | Yes (`PACIENTE`) |
-| GET | `/agendamentos/:id` | Finds by ID | Yes (`PACIENTE` owner or `ADMIN`) |
+| GET | `/agendamentos/profissional/me` | Lists the authenticated professional's appointments, with the patient's name | Yes (`PROFISSIONAL`) |
+| GET | `/agendamentos/:id` | Finds by ID | Yes (`PACIENTE` owner, the appointment's `PROFISSIONAL`, or `ADMIN`) |
 | GET | `/agendamentos/paciente/:idPaciente` | Lists by patient | Yes (`PACIENTE` owner or `ADMIN`) |
 | POST | `/agendamentos` | Creates an appointment; accepts `id_triagem` | Yes (`PACIENTE` or `ADMIN`) |
 | PUT | `/agendamentos/:id` | Updates notes/status | Yes (`PACIENTE` owner or `ADMIN`) |
-| PATCH | `/agendamentos/:id/cancelar` | Cancels an appointment | Yes (`PACIENTE` owner or `ADMIN`) |
+| PATCH | `/agendamentos/:id/cancelar` | Cancels an appointment | Yes (`PACIENTE` owner, the appointment's `PROFISSIONAL`, or `ADMIN`) |
+| PATCH | `/agendamentos/:id/confirmar` | Confirms the appointment and notifies the patient | Yes (the appointment's `PROFISSIONAL` or `ADMIN`) |
 | PATCH | `/agendamentos/:id/reagendar` | Reschedules to a new date/time | Yes (`PACIENTE` owner) |
 | DELETE | `/agendamentos/:id` | Deletes an appointment | Yes (`PACIENTE` owner or `ADMIN`) |
 
@@ -2382,7 +2388,7 @@ The `id` field is generic: it represents `id_paciente`, `id_profissional`, or `i
 | `/pacientes/:id` | JWT + `PACIENTE` owner or `ADMIN` (except `POST /pacientes`, public) |
 | `/especialidades`, `/clinicas`, `/profissionais` | Public reads; `POST`/`PUT`/`DELETE` require JWT + `ADMIN` |
 | `/disponibilidades` | Public reads; `POST`/`PUT`/`DELETE` require JWT + `ADMIN` or `PROFISSIONAL` (professionals only on their own schedule) |
-| `/agendamentos` | JWT + `PACIENTE` or `ADMIN`; patients can only access their own appointments |
+| `/agendamentos` | JWT + `PACIENTE` or `ADMIN`; patients can only access their own appointments. `PROFISSIONAL` lists (`/profissional/me`), views, confirms, and cancels only appointments on their own schedule |
 | `/agendamentos/:id/reagendar` | JWT + `PACIENTE` owner of the appointment |
 | `/triagens` (patient) | JWT + `PACIENTE`, with ownership checks on `GET /:id`, `PUT`, and `DELETE` |
 | `GET /triagens` | JWT + `ADMIN` |

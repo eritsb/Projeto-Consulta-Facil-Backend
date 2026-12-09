@@ -233,6 +233,65 @@ class Agendamentos {
     `;
   }
 
+  // Consultas de um profissional (agenda do médico), com o nome do paciente.
+  static async listarPorProfissional(
+    idProfissional
+  ) {
+    return await sql`
+      SELECT
+        a.id_agendamento,
+        a.id_paciente,
+        pa.nome AS paciente_nome,
+
+        a.id_profissional,
+        pr.nome AS profissional_nome,
+
+        cl.id_clinica,
+        cl.nome AS clinica_nome,
+
+        es.id_especialidade,
+        es.nome AS especialidade_nome,
+
+        a.id_disponibilidade,
+        a.data_consulta,
+        a.hora_consulta,
+        d.hora_fim,
+
+        a.status,
+        a.observacao,
+        a.data_criacao
+
+      FROM agendamentos a
+
+      INNER JOIN pacientes pa
+        ON pa.id_paciente =
+           a.id_paciente
+
+      INNER JOIN profissionais pr
+        ON pr.id_profissional =
+           a.id_profissional
+
+      INNER JOIN clinicas cl
+        ON cl.id_clinica =
+           pr.id_clinica
+
+      INNER JOIN especialidades es
+        ON es.id_especialidade =
+           pr.id_especialidade
+
+      INNER JOIN disponibilidades d
+        ON d.id_disponibilidade =
+           a.id_disponibilidade
+
+      WHERE a.id_profissional =
+            ${idProfissional}
+
+      ORDER BY
+        a.data_consulta,
+        a.hora_consulta
+    `;
+  }
+
   static async buscarPaciente(id) {
     const resultado = await sql`
       SELECT
