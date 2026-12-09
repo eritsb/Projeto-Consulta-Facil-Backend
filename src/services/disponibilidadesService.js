@@ -208,8 +208,20 @@ class DisponibilidadesService {
       );
     }
 
-    return await Disponibilidades
-      .excluir(id);
+    try {
+      return await Disponibilidades
+        .excluir(id);
+    } catch (error) {
+      // Horário referenciado por consultas antigas (ex.: canceladas): o histórico não pode sumir
+      if (error && error.code === "23503") {
+        throw this.criarErro(
+          "Este horário já teve consultas registradas e não pode ser excluído. Ele continua disponível para novos agendamentos.",
+          409
+        );
+      }
+
+      throw error;
+    }
   }
 }
 

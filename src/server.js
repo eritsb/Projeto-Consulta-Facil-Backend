@@ -44,6 +44,12 @@ const notificacoesRoutes =
 const lembretesJob =
   require("./jobs/lembretesJob");
 
+const sql =
+  require("./config/database");
+
+const { aplicarAjustes } =
+  require("./config/ajustesBanco");
+
 const transcricaoRoutes =
   require("./routes/transcricaoRoutes");
 
@@ -152,4 +158,7 @@ app.listen(PORT, () => {
   );
 
   lembretesJob.iniciar();
+
+  // Ajustes idempotentes de estrutura do banco (ver config/ajustesBanco.js)
+  aplicarAjustes(sql);
 });

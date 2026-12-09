@@ -65,7 +65,7 @@ A tabela abaixo considera apenas o que está efetivamente importado e utilizado 
 | swagger-jsdoc | `6.3.0` | Geração da especificação OpenAPI | `src/swagger.js` |
 | swagger-ui-express | `5.0.1` | Interface Swagger | `src/server.js` |
 
-**Não existem no repositório:** linter, formatador, ORM, migrations, Docker ou `render.yaml`. Os testes usam o runner nativo do Node (`node --test`, seção 4.6) e o CI roda no GitHub Actions (seção 4.7).
+**Não existem no repositório:** linter, formatador, ORM, migrations versionadas, Docker ou `render.yaml`. Os testes usam o runner nativo do Node (`node --test`, seção 4.6) e o CI roda no GitHub Actions (seção 4.7). Ajustes pontuais de estrutura do banco ficam em `src/config/ajustesBanco.js` e são aplicados (de forma idempotente) quando o servidor inicia.
 
 > O pacote `pg` aparece no `package.json`, mas não é importado em nenhum arquivo e não faz parte da arquitetura em uso. O acesso ao banco é feito exclusivamente por `@neondatabase/serverless`.
 
@@ -335,7 +335,8 @@ npm test
 | `__tests__/triagens.test.js` | **IA falha → nada é salvo**; especialidade fora da lista → 422; IA ok → triagem + recomendação + notificação; recomendação falha → triagem criada é excluída; chatbot |
 | `__tests__/agendamentos.test.js` | reserva com 409 sem gravar, triagem de outro paciente 403, vinculação de triagem, tipos de notificação (`AGENDAMENTO_CRIADO/CONFIRMADO/ATUALIZADO/CANCELADO/REAGENDADO/EXCLUIDO`) e as regras do reagendamento (dono, estados, mesmo horário) |
 | `__tests__/notificacoes.test.js` | tipos permitidos, `notificar` engole falha do banco, e o gerador de lembretes (`gerarLembretes`): janela vazia, geração, idempotência e falha individual |
-| `__tests__/disponibilidades.test.js` | permissões por perfil: profissional cadastra, altera e exclui só na própria agenda (`403` na agenda de outro), não muda dono nem status, `409` em horário `RESERVADO`, `400` com fim antes do início; admin gerencia qualquer agenda |
+| `__tests__/disponibilidades.test.js` | permissões por perfil: profissional cadastra, altera e exclui só na própria agenda (`403` na agenda de outro), não muda dono nem status, `409` em horário `RESERVADO`, `400` com fim antes do início; admin gerencia qualquer agenda; horário com consulta antiga não é excluído (`409`, mensagem clara) |
+| `__tests__/ajustesBanco.test.js` | ajuste do banco na inicialização: troca a unicidade total de `id_disponibilidade` pelo índice parcial que ignora `CANCELADO`, só mexe nessa coluna e não derruba a API se o banco falhar |
 | `__tests__/agendamentosProfissional.test.js` | agenda do profissional: lista só as próprias consultas, confirma e notifica o paciente (`AGENDAMENTO_CONFIRMADO`), `403` em consulta de outro médico (confirmar, cancelar e detalhes), `409` em consulta já confirmada, cancelada ou realizada; admin confirma qualquer uma |
 
 Os testes **não tocam banco nem IA**: os métodos dos models (`Triagens`, `Agendamentos` etc.) são substituídos por stubs em cada arquivo (`__tests__/stubs.js`), e cada arquivo roda em um processo isolado do runner. `bcrypt` e `jwt` são reais. A suíte também não precisa de `.env`.
@@ -467,7 +468,7 @@ O administrador é uma entidade isolada: não possui vínculo com clínicas, pro
 | `id_agendamento` | serial/integer | PK |
 | `id_paciente` | integer | FK → `pacientes` |
 | `id_profissional` | integer | FK → `profissionais` |
-| `id_disponibilidade` | integer | FK → `disponibilidades`; unicidade (inferida) |
+| `id_disponibilidade` | integer | FK → `disponibilidades`; único entre agendamentos **não cancelados** (índice parcial `agendamentos_disponibilidade_ativa_uk`): um horário liberado por cancelamento pode ser agendado de novo e o histórico é mantido |
 | `data_consulta` | date | Copiada da disponibilidade |
 | `hora_consulta` | time | Copiada de `hora_inicio` |
 | `status` | varchar | `AGENDADO`, `CONFIRMADO`, `CANCELADO` ou `REALIZADO` |
@@ -1321,7 +1322,7 @@ This table only includes what is actually imported and used by the code.
 | swagger-jsdoc | `6.3.0` | OpenAPI specification generation | `src/swagger.js` |
 | swagger-ui-express | `5.0.1` | Swagger interface | `src/server.js` |
 
-**Not present in the repository:** linter, formatter, ORM, migrations, Docker, or `render.yaml`. Tests use Node's built-in runner (`node --test`, section 4.6) and CI runs on GitHub Actions (section 4.7).
+**Not present in the repository:** linter, formatter, ORM, versioned migrations, Docker, or `render.yaml`. Tests use Node's built-in runner (`node --test`, section 4.6) and CI runs on GitHub Actions (section 4.7). Targeted database structure fixes live in `src/config/ajustesBanco.js` and are applied (idempotently) when the server starts.
 
 > `pg` appears in `package.json` but is not imported anywhere and is not part of the active architecture. Database access uses `@neondatabase/serverless` exclusively.
 
@@ -1591,7 +1592,8 @@ npm test
 | `__tests__/triagens.test.js` | **AI failure → nothing is saved**; specialty outside the list → 422; AI success → triage + recommendation + notification; recommendation failure → newly created triage is deleted; chatbot |
 | `__tests__/agendamentos.test.js` | booking with 409 without writing, another patient's triage 403, triage linkage, notification types (`AGENDAMENTO_CRIADO/CONFIRMADO/ATUALIZADO/CANCELADO/REAGENDADO/EXCLUIDO`) and reschedule rules (owner, states, same slot) |
 | `__tests__/notificacoes.test.js` | allowed types, `notificar` swallows database failures, and the reminder generator (`gerarLembretes`): empty window, generation, idempotency, per-item failure |
-| `__tests__/disponibilidades.test.js` | role permissions: a professional creates, updates, and deletes only on their own schedule (`403` on someone else's), cannot change owner or status, `409` on a `RESERVADO` slot, `400` when the end is before the start; admins manage any schedule |
+| `__tests__/disponibilidades.test.js` | role permissions: a professional creates, updates, and deletes only on their own schedule (`403` on someone else's), cannot change owner or status, `409` on a `RESERVADO` slot, `400` when the end is before the start; admins manage any schedule; a slot with past appointments is not deleted (`409`, clear message) |
+| `__tests__/ajustesBanco.test.js` | startup database fix: replaces the full uniqueness of `id_disponibilidade` with the partial index that ignores `CANCELADO`, only touches that column, and does not bring the API down if the database fails |
 | `__tests__/agendamentosProfissional.test.js` | professional schedule: lists only their own appointments, confirms and notifies the patient (`AGENDAMENTO_CONFIRMADO`), `403` on another professional's appointment (confirm, cancel, and details), `409` on an already confirmed, canceled, or completed appointment; admins confirm any |
 
 Tests **do not touch the database or the AI**: model methods (`Triagens`, `Agendamentos`, etc.) are replaced by stubs on each file (`__tests__/stubs.js`), and each file runs in an isolated runner process. `bcrypt` and `jwt` are real. The suite does not require a `.env` file.
@@ -1723,7 +1725,7 @@ Administrators are an isolated entity: they are not linked to clinics, professio
 | `id_agendamento` | serial/integer | PK |
 | `id_paciente` | integer | FK → `pacientes` |
 | `id_profissional` | integer | FK → `profissionais` |
-| `id_disponibilidade` | integer | FK → `disponibilidades`; uniqueness (inferred) |
+| `id_disponibilidade` | integer | FK → `disponibilidades`; unique among **non-canceled** appointments (partial index `agendamentos_disponibilidade_ativa_uk`): a slot freed by a cancellation can be booked again and the history is kept |
 | `data_consulta` | date | Copied from the availability slot |
 | `hora_consulta` | time | Copied from `hora_inicio` |
 | `status` | varchar | `AGENDADO`, `CONFIRMADO`, `CANCELADO`, or `REALIZADO` |

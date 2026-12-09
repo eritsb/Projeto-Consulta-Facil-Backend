@@ -196,3 +196,17 @@ test("horario inexistente -> 404", async () => {
     (e) => e.statusCode === 404
   );
 });
+
+test("horario com consulta antiga (cancelada) nao some: 409 com mensagem clara", async () => {
+  stub("buscarPorId", async () => ({ ...HORARIO }));
+  stub("excluir", async () => {
+    const erro = new Error("viola chave estrangeira");
+    erro.code = "23503";
+    throw erro;
+  });
+
+  await assert.rejects(
+    DisponibilidadesService.excluir(50, MEDICO),
+    (e) => e.statusCode === 409 && /consultas registradas/.test(e.message)
+  );
+});
